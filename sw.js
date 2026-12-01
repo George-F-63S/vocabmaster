@@ -2,7 +2,7 @@
    VocabMaster PWA Service Worker — Full Offline App Shell & Assets
    ═══════════════════════════════════════════════════════════════════ */
 
-const CACHE_NAME = "vocabmaster-pwa-v1.5.3-b76";
+const CACHE_NAME = "vocabmaster-pwa-v1.5.3-b77";
 
 const APP_SHELL_ASSETS = [
   "./",
