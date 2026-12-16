@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com http://127.0.0.1:49555; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://generativelanguage.googleapis.com http://127.0.0.1:49555; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="referrer" content="no-referrer" />
   <title>VocabMaster</title>
   <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16.png?v=21" />
@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="VocabMaster" />
   <link rel="apple-touch-icon" sizes="192x192" href="assets/icons/pwa-icon-192.png?v=22" />
   <link rel="apple-touch-icon" sizes="512x512" href="assets/icons/pwa-icon-512.png?v=22" />
-  <link rel="stylesheet" href="css/style.css?v=22" />
+  <link rel="stylesheet" href="css/style.css?v=23" />
 </head>
 <body>
 
@@ -723,7 +723,15 @@
               <input type="hidden" id="inputUnitSelect" value="" />
 
               <div class="field-block">
-                <label class="field-label" for="inputWord">English Word</label>
+                <div class="field-label-row">
+                  <label class="field-label" for="inputWord">English Word</label>
+                  <button type="button" class="btn-auto-gen" id="btnAiWordFill" title="تعبئة تلقائية بالذكاء الاصطناعي (النوع + المعنى + المثال)">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+                    </svg>
+                    <span>AI Auto-Fill</span>
+                  </button>
+                </div>
                 <input type="text" id="inputWord" class="control-input" placeholder="e.g. Resilience" required />
               </div>
 
@@ -834,6 +842,20 @@
 
                 <div class="popover-divider"></div>
 
+                <button type="button" class="popover-row" id="btnGeminiKeyPopover" role="menuitem">
+                  <div class="row-icon-box cyan">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+                    </svg>
+                  </div>
+                  <div class="row-meta">
+                    <span class="row-title">Gemini AI Key</span>
+                    <span class="row-desc" id="geminiKeyStatusDesc">Personal key for AI Auto-Fill</span>
+                  </div>
+                </button>
+
+                <div class="popover-divider"></div>
+
                 <button type="button" class="popover-row" id="btnHowToUsePopover" role="menuitem">
                   <div class="row-icon-box purple">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -901,7 +923,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span>⚡ Add List to Active Deck (v1.4.0)</span>
+              <span>Add List to Active Deck</span>
             </button>
           </div>
         </div>
@@ -1293,12 +1315,95 @@
               شد الحبل عشان كل حاجة تختفي، وشده تاني عشان كل حاجة تظهر (أو Alt+L) — حركة ملهاش لازمة بس شكلها جامد 😄
             </p>
           </div>
+
+          <!-- Item 13: AI Batch Import Prompt -->
+          <div class="guide-card guide-card-wide">
+            <div class="guide-card-header">
+              <div class="guide-icon-box cyan">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+              </div>
+              <div class="guide-card-title-wrap">
+                <h4>AI Batch Import Prompt</h4>
+                <span class="guide-ar-title">صيغة جاهزة لتجهيز قوائم الكلمات بالـ AI</span>
+              </div>
+              <button type="button" class="btn-copy-guide-prompt" id="btnCopyAiPrompt" title="نسخ الصيغة">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>نسخ الصيغة</span>
+              </button>
+            </div>
+            <p class="guide-card-desc">
+              انسخ الصيغة دي وابعتها لأي AI عشان يطلعلك ملف JSON يشتغل في <b>Batch Import</b> فوراً بدون أخطاء (لازم يبدأ بـ <code>[</code> وينتهي بـ <code>]</code> مباشرة بدون أي مفتاح خارجي):
+            </p>
+            <pre class="guide-ai-prompt-box" id="guideAiPromptText" dir="auto">حوّل الكلمات دي (أو اعملي قائمة كلمات عن [اكتب الموضوع هنا]) بصيغة JSON Array مباشرة تبدأ بـ [ وتنتهي بـ ] بدون أي مفتاح خارجي (لا تضعها داخل object)، وبدون أي شرح أو نص إضافي قبل أو بعد الـ JSON.
+
+استخدم نفس الهيكل ده بالظبط لكل كلمة:
+[
+  {
+    "word": "الكلمة بالإنجليزية",
+    "type": "Noun | Verb | Adj | Adv | Phrase",
+    "meaning": "المعنى بالعربية",
+    "example": "جملة مثال بالإنجليزية",
+    "exampleAr": "ترجمة الجملة بالعربية"
+  }
+]</pre>
+          </div>
         </div>
       </div>
 
       <div class="dialog-footer">
         <button type="button" class="btn-update-confirm" id="btnGotItGuide">
           <span>يلا بينا</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ GEMINI API KEY MODAL (BYOK) ══════════════════ -->
+  <div class="modal-backdrop hidden" id="geminiKeyModalBackdrop">
+    <div class="modal-dialog update-dialog gemini-key-dialog" role="dialog" aria-modal="true" aria-labelledby="geminiKeyModalTitle">
+      <div class="modal-dialog-header" dir="rtl">
+        <div class="dialog-title-group" style="flex: 1; text-align: right;">
+          <div class="dialog-icon-bubble">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+            </svg>
+          </div>
+          <div style="flex: 1;">
+            <h3 id="geminiKeyModalTitle" class="dialog-title">مفتاح Gemini الشخصي</h3>
+            <p class="dialog-sub">بيتحفظ على جهازك إنت بس (في المتصفح) ومحدش غيرك يقدر يشوفه أو يستخدمه.</p>
+          </div>
+        </div>
+        <button type="button" class="dialog-close-btn" id="btnCloseGeminiKeyModal" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="dialog-body" dir="rtl" style="text-align: right; padding: 20px 24px;">
+        <div class="field-block" style="margin-bottom: 14px;">
+          <label class="field-label" for="inputGeminiApiKey" style="display:block; margin-bottom: 8px; text-align: left;" dir="ltr">GEMINI API KEY</label>
+          <div class="gemini-key-input-row" dir="ltr">
+            <input type="password" id="inputGeminiApiKey" class="control-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn-toggle-key-vis" id="btnToggleGeminiKeyVis" title="إظهار / إخفاء المفتاح" aria-label="Toggle API Key visibility">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="gemini-key-hint">
+          تقدر تجيب مفتاح مجاني في ثواني من <a href="https://aistudio.google.com/" id="linkAiStudio" target="_blank" rel="noopener noreferrer">Google AI Studio</a>، وبعدها لما تكتب أي كلمة إنجليزي وتدوس <b>AI Auto-Fill</b> هيملى النوع والمعنى العربي والجملة والترجمة تلقائياً.
+        </p>
+      </div>
+
+      <div class="dialog-footer gemini-key-footer" dir="rtl">
+        <button type="button" class="btn-secondary btn-key-clear" id="btnClearGeminiKey">مسح المفتاح</button>
+        <button type="button" class="btn-update-confirm" id="btnSaveGeminiKey">
+          <span>حفظ المفتاح</span>
         </button>
       </div>
     </div>
@@ -1417,6 +1522,6 @@
     </button>
   </nav>
 
-  <script src="js/app.js?v=22"></script>
+  <script src="js/app.js?v=25"></script>
 </body>
 </html>

@@ -525,15 +525,18 @@ function getActiveWordsUnfiltered() {
   }));
 }
 
-function getActiveUnitName() {
-  if (state.activeUnitId === "mistakes") return "⚠️ Mistakes / Review";
-  if (state.activeUnitId === "all") return "All Units";
-  const u = state.units[state.activeUnitId];
+function getUnitDisplayPath(u) {
   if (!u) return "No Unit";
   if (u.parentId && state.units[u.parentId]) {
     return `${state.units[u.parentId].name} › ${u.name}`;
   }
   return u.name;
+}
+
+function getActiveUnitName() {
+  if (state.activeUnitId === "mistakes") return "⚠️ Mistakes / Review";
+  if (state.activeUnitId === "all") return "All Units";
+  return getUnitDisplayPath(state.units[state.activeUnitId]);
 }
 
 function getFirstAvailableUnitId() {
@@ -2499,11 +2502,11 @@ function normalizeImportedWords(incoming) {
     .filter(Boolean);
 }
 
-function handleBulkAdd(text) {
+async function handleBulkAdd(text) {
   const trimmed = (text || "").trim();
   if (!trimmed) return toast("Paste words (word = meaning) or JSON array!", "error");
 
-  // 1. Smart JSON Auto-Detection (JSON Array, { words: [...] }, or Full Backup { units: {...} })
+  // 1. Smart JSON Auto-Detection (JSON Array, { words: [...] }, { any_key: [...] }, or Full Backup { units: {...} })
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     let parsed = null;
     try {
@@ -2533,7 +2536,11 @@ function handleBulkAdd(text) {
         return toast(`✅ Restored ${keys.length} units & ${totalWords} words from JSON!`, "success");
       }
 
-      const incoming = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.words) ? parsed.words : []);
+      const incoming = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed.words)
+            ? parsed.words
+            : (Object.values(parsed).find((v) => Array.isArray(v)) || []));
       const valid = normalizeImportedWords(incoming);
 
       if (valid.length > 0) {
@@ -2564,32 +2571,84 @@ function handleBulkAdd(text) {
     }
   }
 
-  // 2. Plain Text Format: word = meaning (or word - meaning)
+  // 2. Plain Text Format: word = meaning (or word - meaning, or plain English words when Gemini key is set)
   const selectedPart = $("#selBulkPart") && $("#selBulkPart").value;
   const selectedUnit = $("#selBulkUnit") && $("#selBulkUnit").value;
   const targetUnitId = selectedPart || selectedUnit || (state.activeUnitId === "all" || state.activeUnitId === "mistakes" ? getFirstAvailableUnitId() : state.activeUnitId);
   const unit = state.units[targetUnitId];
   if (!unit) return toast("⚠️ Please create a unit / folder first (+ New Unit)!", "error");
 
-  let count = 0;
-  trimmed.split("\n").forEach((line) => {
+  const apiKey = typeof getGeminiApiKey === "function" ? getGeminiApiKey() : "";
+  const parsedLines = [];
+  trimmed.split("\n").forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
     const delimiter = line.includes("=") ? "=" : line.includes(" - ") ? " - " : null;
-    if (!delimiter) return;
-    const parts = line.split(delimiter);
-    const w = parts[0].trim();
-    const m = parts.slice(1).join(delimiter).trim();
-    if (w && m) {
-      unit.words.push({
-        id: "w_" + Date.now().toString(36) + "_" + count + "_" + Math.random().toString(36).slice(2, 5),
-        word: w,
-        type: "Noun",
-        meaning: m,
-        example: "",
-        exampleAr: "",
-        mastery: 0
-      });
-      count++;
+    if (delimiter) {
+      const parts = line.split(delimiter);
+      const w = parts[0].trim();
+      const m = parts.slice(1).join(delimiter).trim();
+      if (w && (m || apiKey)) parsedLines.push({ word: w, meaning: m });
+    } else if (apiKey && /[a-zA-Z]/.test(line)) {
+      parsedLines.push({ word: line, meaning: "" });
     }
+  });
+
+  if (parsedLines.length === 0) {
+    return toast("No lines matched: word = meaning or valid JSON array", "error");
+  }
+
+  let itemsToAdd = null;
+  let usedAi = false;
+  if (apiKey && typeof fetchBatchWordsFromGemini === "function") {
+    const btnBulk = $("#btnBulkAdd");
+    const prevHtml = btnBulk ? btnBulk.innerHTML : "";
+    if (btnBulk) {
+      btnBulk.disabled = true;
+      btnBulk.innerHTML = `<span>✨ جاري التجهيز بالذكاء الاصطناعي (${parsedLines.length})...</span>`;
+    }
+    try {
+      itemsToAdd = await fetchBatchWordsFromGemini(parsedLines, apiKey);
+      usedAi = true;
+    } catch (err) {
+      if (err?.status === 400 || err?.status === 401 || err?.status === 403) {
+        toast("❌ مفتاح Gemini غير صالح — راجعه من الإعدادات", "error");
+      } else if (err?.status === 429 || err?.status === 503) {
+        toast("⏳ سيرفر Gemini عليه ضغط دلوقتي، جرب تاني بعد لحظة", "error");
+      } else {
+        toast("⚠️ تعذر الاتصال بـ Gemini — تأكد من الإنترنت", "error");
+      }
+    } finally {
+      if (btnBulk) {
+        btnBulk.disabled = false;
+        btnBulk.innerHTML = prevHtml;
+      }
+    }
+  }
+
+  const fallbackRows = parsedLines.filter((x) => x.word && x.meaning).map((x) => ({
+    word: x.word,
+    type: "Noun",
+    meaning: x.meaning,
+    example: "",
+    exampleAr: ""
+  }));
+
+  const finalRows = itemsToAdd && itemsToAdd.length > 0 ? itemsToAdd : fallbackRows;
+
+  let count = 0;
+  finalRows.forEach((row) => {
+    if (!row.word || !row.meaning) return;
+    unit.words.push({
+      id: "w_" + Date.now().toString(36) + "_" + count + "_" + Math.random().toString(36).slice(2, 5),
+      word: row.word,
+      type: row.type || "Noun",
+      meaning: row.meaning,
+      example: row.example || "",
+      exampleAr: row.exampleAr || "",
+      mastery: 0
+    });
+    count++;
   });
 
   if (count > 0) {
@@ -2600,8 +2659,14 @@ function handleBulkAdd(text) {
     renderFlashcard();
     populateAddWordUnitSelect();
     populateBulkUnitSelect();
-    toast(`📥 Added ${count} words to "${unit.name}"`, "success");
-  } else {
+    const wordWord = count >= 3 && count <= 10 ? "كلمات" : "كلمة";
+    toast(
+      usedAi
+        ? `✨ تم إضافة وتجهيز ${count} ${wordWord} ← قسم "${unit.name}"`
+        : `📥 Added ${count} words to "${unit.name}"`,
+      "success"
+    );
+  } else if (!apiKey) {
     toast("No lines matched: word = meaning or valid JSON array", "error");
   }
 }
@@ -3100,6 +3165,8 @@ function renderBentoGrid(list) {
 let _tableDelegationBound = false;
 function renderWordTable(list) {
   const tbody = $("#wordlistBody");
+  const canReorder = !$("#searchInput").value.trim() && $("#filterMastery").value === "all" && $("#listScopeFilter").value === "active";
+
   if (!_tableDelegationBound) {
     _tableDelegationBound = true;
     tbody.addEventListener("click", (e) => {
@@ -3109,6 +3176,159 @@ function renderWordTable(list) {
       if (!tr) return;
       deleteWord(tr.dataset.wordId, tr.dataset.unitId);
     });
+
+    let dragState = null;
+    let _autoScrollRaf = null;
+    const stopAutoScroll = () => {
+      if (_autoScrollRaf) {
+        cancelAnimationFrame(_autoScrollRaf);
+        _autoScrollRaf = null;
+      }
+    };
+    const clearDropMarks = () => {
+      tbody.querySelectorAll("tr.drag-over-top, tr.drag-over-bottom, tr.row-dragging").forEach((r) => {
+        r.classList.remove("drag-over-top", "drag-over-bottom", "row-dragging");
+      });
+    };
+
+    const updateDropTargetAtPoint = (clientX, clientY) => {
+      if (!dragState || !dragState.active) return;
+      const el = document.elementFromPoint(clientX, clientY);
+      const tr = el ? el.closest("#wordlistBody tr.table-draggable-row") : null;
+      tbody.querySelectorAll("tr.drag-over-top, tr.drag-over-bottom").forEach((r) => {
+        r.classList.remove("drag-over-top", "drag-over-bottom");
+      });
+      if (!tr || tr.dataset.unitId !== dragState.unitId || tr.dataset.wordId === dragState.wordId) {
+        dragState.targetTr = null;
+        return;
+      }
+      const rect = tr.getBoundingClientRect();
+      const isTop = (clientY - rect.top) < rect.height / 2;
+      tr.classList.add(isTop ? "drag-over-top" : "drag-over-bottom");
+      dragState.targetTr = tr;
+      dragState.isTop = isTop;
+    };
+
+    const getScrollContainer = () => {
+      let p = tbody.parentElement;
+      while (p && p !== document.body) {
+        const oy = getComputedStyle(p).overflowY;
+        if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+        p = p.parentElement;
+      }
+      return null;
+    };
+
+    const runAutoScroll = () => {
+      if (!dragState || !dragState.active) { _autoScrollRaf = null; return; }
+      const y = dragState.lastY;
+      const vh = window.innerHeight;
+      let moved = false;
+
+      // 1. Scroll inner table container if cursor is near/beyond its top (thead) or bottom edge
+      const sc = getScrollContainer();
+      if (sc) {
+        const sr = sc.getBoundingClientRect();
+        const topZone = sr.top + 72;
+        const botZone = sr.bottom - 56;
+        let tDelta = 0;
+        if (y < topZone && sc.scrollTop > 0) {
+          tDelta = -Math.min(18, Math.max(4, Math.ceil(((topZone - y) / 72) * 14)));
+        } else if (y > botZone && sc.scrollTop + sc.clientHeight < sc.scrollHeight) {
+          tDelta = Math.min(18, Math.max(4, Math.ceil(((y - botZone) / 56) * 14)));
+        }
+        if (tDelta !== 0) {
+          sc.scrollTop += tDelta;
+          moved = true;
+        }
+      }
+
+      // 2. Also scroll outer window if cursor is near viewport top/bottom
+      const wEdge = 80;
+      let wDelta = 0;
+      if (y < wEdge) wDelta = -Math.ceil(((wEdge - y) / wEdge) * 14);
+      else if (y > vh - wEdge) wDelta = Math.ceil(((y - (vh - wEdge)) / wEdge) * 14);
+      if (wDelta !== 0) {
+        window.scrollBy(0, wDelta);
+        moved = true;
+      }
+
+      if (moved) {
+        updateDropTargetAtPoint(dragState.lastX, dragState.lastY);
+        _autoScrollRaf = requestAnimationFrame(runAutoScroll);
+      } else {
+        _autoScrollRaf = null;
+      }
+    };
+
+    tbody.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("button, a, input, select")) return;
+      const tr = e.target.closest("tr.table-draggable-row");
+      if (!tr) return;
+      dragState = {
+        wordId: tr.dataset.wordId,
+        unitId: tr.dataset.unitId,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        active: false,
+        sourceTr: tr,
+        targetTr: null,
+        isTop: true
+      };
+    });
+
+    document.addEventListener("pointermove", (e) => {
+      if (!dragState) return;
+      dragState.lastX = e.clientX;
+      dragState.lastY = e.clientY;
+      if (!dragState.active) {
+        if (Math.abs(e.clientY - dragState.startY) < 5) return;
+        dragState.active = true;
+        dragState.sourceTr.classList.add("row-dragging");
+        document.body.classList.add("vm-reordering-table");
+      }
+      updateDropTargetAtPoint(e.clientX, e.clientY);
+      if (!_autoScrollRaf) {
+        const vh = window.innerHeight;
+        const sc = getScrollContainer();
+        const sr = sc ? sc.getBoundingClientRect() : null;
+        const inTableEdge = sr && (e.clientY < sr.top + 72 || e.clientY > sr.bottom - 56);
+        if (inTableEdge || e.clientY < 80 || e.clientY > vh - 80) {
+          _autoScrollRaf = requestAnimationFrame(runAutoScroll);
+        }
+      }
+    });
+
+    const finishDrag = () => {
+      if (!dragState) return;
+      const ds = dragState;
+      dragState = null;
+      stopAutoScroll();
+      document.body.classList.remove("vm-reordering-table");
+      clearDropMarks();
+      if (!ds.active || !ds.targetTr) return;
+
+      const unit = state.units[ds.unitId];
+      if (!unit || !Array.isArray(unit.words)) return;
+      const fromIdx = unit.words.findIndex((w) => w.id === ds.wordId);
+      const toIdx = unit.words.findIndex((w) => w.id === ds.targetTr.dataset.wordId);
+      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+      const [moved] = unit.words.splice(fromIdx, 1);
+      let insertIdx = unit.words.findIndex((w) => w.id === ds.targetTr.dataset.wordId);
+      if (!ds.isTop) insertIdx += 1;
+      unit.words.splice(insertIdx, 0, moved);
+
+      saveState();
+      renderExplorer();
+      renderFlashcard();
+      renderUnitsToolbar();
+    };
+
+    document.addEventListener("pointerup", finishDrag);
+    document.addEventListener("pointercancel", finishDrag);
   }
 
   tbody.innerHTML = list.map((w, idx) => {
@@ -3116,8 +3336,10 @@ function renderWordTable(list) {
     const tier = m >= 80 ? "high" : m >= 40 ? "mid" : "low";
     const mc = m < 40 ? "mastery-low" : m < 80 ? "mastery-mid" : "mastery-high";
     const isMistake = !!state.mistakes[w.id];
-    return `<tr class="${isMistake ? "mistake-row" : ""}" data-word-id="${escapeHTML(w.id)}" data-unit-id="${escapeHTML(w._unitId)}">
-      <td class="num-cell">${idx + 1}</td>
+    const rowCls = `${isMistake ? "mistake-row" : ""} ${canReorder ? "table-draggable-row" : ""}`.trim();
+    const handleHtml = canReorder ? `<span class="row-drag-handle" title="Drag to reorder">⋮⋮</span>` : "";
+    return `<tr class="${rowCls}" data-word-id="${escapeHTML(w.id)}" data-unit-id="${escapeHTML(w._unitId)}">
+      <td class="num-cell">${handleHtml}${idx + 1}</td>
       <td class="word-cell">
         <span class="queue-dot ${tier}" style="display:inline-block; vertical-align:middle; margin-right:8px; width:9px; height:9px; border-radius:50%;"></span>
         ${escapeHTML(w.word)}
@@ -3522,14 +3744,13 @@ function bindAllEvents() {
   populateBulkUnitSelect();
   });
 
+  const btnAiWordFill = $("#btnAiWordFill");
+  if (btnAiWordFill) {
+    btnAiWordFill.addEventListener("click", () => handleAiWordAutoFill({ onlyExamplesIfOffline: false }));
+  }
+
   $("#btnAutoFill").addEventListener("click", () => {
-    const w = $("#inputWord").value.trim();
-    const t = $("#inputType").value;
-    if (!w) return toast("Enter an English word first!", "error");
-    const f = getSmartFiller(w, t);
-    if (!$("#inputExample").value) $("#inputExample").value = f.en;
-    if (!$("#inputExampleAr").value) $("#inputExampleAr").value = f.ar;
-    toast("✨ Example generated", "info");
+    handleAiWordAutoFill({ onlyExamplesIfOffline: true });
   });
 
   $("#btnBulkAdd").addEventListener("click", () => handleBulkAdd($("#bulkInput").value));
@@ -4234,6 +4455,47 @@ function initGuideEvents() {
   const btnGotIt = $("#btnGotItGuide");
   if (btnGotIt) btnGotIt.addEventListener("click", hideGuideModal);
 
+  const btnCopyPrompt = $("#btnCopyAiPrompt");
+  if (btnCopyPrompt) {
+    btnCopyPrompt.addEventListener("click", async () => {
+      const promptEl = $("#guideAiPromptText");
+      const text = promptEl ? promptEl.textContent.trim() : "";
+      if (!text) return;
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch (_) {}
+      }
+      if (copied) {
+        const label = btnCopyPrompt.querySelector("span");
+        const prev = label ? label.textContent : "";
+        btnCopyPrompt.classList.add("copied");
+        if (label) label.textContent = "تم النسخ ✅";
+        toast("✅ تم نسخ الصيغة! ابعتها لأي AI", "success");
+        setTimeout(() => {
+          btnCopyPrompt.classList.remove("copied");
+          if (label && prev) label.textContent = prev;
+        }, 2000);
+      } else {
+        toast("⚠️ حدد النص وانسخه يدوياً (Ctrl+C)", "error");
+      }
+    });
+  }
+
   const backdrop = $("#guideModalBackdrop");
   if (backdrop) {
     backdrop.addEventListener("click", (e) => {
@@ -4248,8 +4510,357 @@ function initGuideEvents() {
       if (modal && !modal.classList.contains("hidden")) {
         hideGuideModal();
       }
+      const keyModal = $("#geminiKeyModalBackdrop");
+      if (keyModal && !keyModal.classList.contains("hidden")) {
+        hideGeminiKeyModal();
+      }
     }
   });
+}
+
+// ══════════════════ GEMINI BYOK AI AUTO-FILL ══════════════════
+const GEMINI_KEY_STORAGE = "vocabmaster_gemini_api_key";
+
+function getGeminiApiKey() {
+  try {
+    return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+function setGeminiApiKey(key) {
+  try {
+    const clean = (key || "").trim();
+    if (clean) {
+      localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(GEMINI_KEY_STORAGE);
+    }
+  } catch (_) {}
+  updateGeminiKeyStatusUi();
+}
+
+function updateGeminiKeyStatusUi() {
+  const desc = $("#geminiKeyStatusDesc");
+  if (!desc) return;
+  const hasKey = Boolean(getGeminiApiKey());
+  desc.textContent = hasKey ? "Connected (saved on this device)" : "Personal key for AI Auto-Fill";
+}
+
+function showGeminiKeyModal() {
+  const modal = $("#geminiKeyModalBackdrop");
+  const input = $("#inputGeminiApiKey");
+  if (input) {
+    input.type = "password";
+    input.value = getGeminiApiKey();
+  }
+  if (modal) modal.classList.remove("hidden");
+  setTimeout(() => input && input.focus(), 40);
+}
+
+function hideGeminiKeyModal() {
+  const modal = $("#geminiKeyModalBackdrop");
+  if (modal) modal.classList.add("hidden");
+}
+
+function initGeminiKeyEvents() {
+  updateGeminiKeyStatusUi();
+
+  const btnPop = $("#btnGeminiKeyPopover");
+  if (btnPop) {
+    btnPop.addEventListener("click", () => {
+      const popover = $("#dataSettingsPopover");
+      const btnGear = $("#btnDataSettingsGear");
+      if (popover) popover.classList.remove("open");
+      if (btnGear) {
+        btnGear.classList.remove("active");
+        btnGear.setAttribute("aria-expanded", "false");
+      }
+      showGeminiKeyModal();
+    });
+  }
+
+  const btnClose = $("#btnCloseGeminiKeyModal");
+  if (btnClose) btnClose.addEventListener("click", hideGeminiKeyModal);
+
+  const backdrop = $("#geminiKeyModalBackdrop");
+  if (backdrop) {
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) hideGeminiKeyModal();
+    });
+  }
+
+  const btnToggle = $("#btnToggleGeminiKeyVis");
+  if (btnToggle) {
+    btnToggle.addEventListener("click", () => {
+      const input = $("#inputGeminiApiKey");
+      if (!input) return;
+      input.type = input.type === "password" ? "text" : "password";
+    });
+  }
+
+  const btnSave = $("#btnSaveGeminiKey");
+  if (btnSave) {
+    btnSave.addEventListener("click", () => {
+      const val = ($("#inputGeminiApiKey")?.value || "").trim();
+      if (!val) return toast("⚠️ اكتب مفتاح Gemini الأول", "error");
+      setGeminiApiKey(val);
+      hideGeminiKeyModal();
+      toast("✅ تم حفظ مفتاح Gemini على جهازك بأمان!", "success");
+    });
+  }
+
+  const btnClear = $("#btnClearGeminiKey");
+  if (btnClear) {
+    btnClear.addEventListener("click", () => {
+      setGeminiApiKey("");
+      if ($("#inputGeminiApiKey")) $("#inputGeminiApiKey").value = "";
+      hideGeminiKeyModal();
+      toast("🗑️ تم مسح مفتاح Gemini من الجهاز", "info");
+    });
+  }
+
+  const linkAiStudio = $("#linkAiStudio");
+  if (linkAiStudio) {
+    linkAiStudio.addEventListener("click", async (e) => {
+      if (!IS_DESKTOP_SHELL) return;
+      e.preventDefault();
+      const url = "https://aistudio.google.com/";
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(url);
+          copied = true;
+        }
+      } catch (_) {}
+      toast(
+        copied
+          ? "📋 تم نسخ رابط Google AI Studio! افتحه في كروم عشان تجيب المفتاح"
+          : "افتح aistudio.google.com في كروم عشان تجيب المفتاح",
+        "info"
+      );
+    });
+  }
+}
+
+async function callGeminiStructuredJson(prompt, responseSchema, apiKey) {
+  const body = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema
+    }
+  };
+
+  const fetchWithTimeout = async (url, options, timeoutMs = 12000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        const timeoutErr = new Error("انتهت مهلة الاتصال (Timeout)");
+        timeoutErr.status = 408;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const tryModel = async (modelName) => {
+    const cleanModel = modelName.replace(/^models\//, "");
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent`;
+    const resp = await fetchWithTimeout(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
+      body: JSON.stringify(body)
+    }, 12000);
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      const msg = errData?.error?.message || `HTTP ${resp.status}`;
+      const err = new Error(msg);
+      err.status = resp.status;
+      throw err;
+    }
+    const data = await resp.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    if (!rawText) throw new Error("Empty response from Gemini");
+    return JSON.parse(rawText);
+  };
+
+  const candidates = ["gemini-4-hydrogen", "gemini-3.5-flash", "gemini-4-argon", "gemini-3.5-flash-lite"];
+  const retryableStatuses = new Set([404, 408, 429, 500, 502, 503, 504]);
+  let lastErr = null;
+  for (const m of candidates) {
+    try {
+      return await tryModel(m);
+    } catch (err) {
+      lastErr = err;
+      if (retryableStatuses.has(err?.status)) continue;
+      throw err;
+    }
+  }
+
+  // Fallback: auto-discover an available generateContent model on this API key
+  try {
+    const listResp = await fetchWithTimeout("https://generativelanguage.googleapis.com/v1beta/models", {
+      headers: { "x-goog-api-key": apiKey }
+    }, 8000);
+    if (listResp.ok) {
+      const listData = await listResp.json();
+      const usable = (listData.models || []).filter(
+        (m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent")
+      );
+      const preferred =
+        usable.find((m) => /hydrogen|flash/i.test(m.name) && !/tts|image|lite/i.test(m.name)) ||
+        usable.find((m) => /flash/i.test(m.name) && !/tts|image/i.test(m.name)) ||
+        usable[0];
+      if (preferred && preferred.name) {
+        return await tryModel(preferred.name);
+      }
+    }
+  } catch (_) {}
+
+  throw lastErr || new Error("Gemini request failed");
+}
+
+async function fetchWordInfoFromGemini(word, apiKey) {
+  const prompt = `You are an accurate English-to-Arabic dictionary assistant for Arab learners.
+For the English word or phrase "${word}":
+1. Identify its primary Part of Speech from: "Noun", "Verb", "Adjective", "Adverb", "Phrase".
+2. Provide a concise, accurate, natural Arabic meaning (just the meaning, no extra explanation).
+3. Write one clear, natural everyday English example sentence using "${word}".
+4. Provide an accurate, natural Arabic translation of that example sentence.`;
+
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      type: { type: "STRING", enum: ["Noun", "Verb", "Adjective", "Adverb", "Phrase"] },
+      meaning: { type: "STRING" },
+      example: { type: "STRING" },
+      exampleAr: { type: "STRING" }
+    },
+    required: ["type", "meaning", "example", "exampleAr"]
+  };
+
+  const parsed = await callGeminiStructuredJson(prompt, schema, apiKey);
+  return {
+    type: ["Noun", "Verb", "Adjective", "Adverb", "Phrase"].includes(parsed.type) ? parsed.type : "Noun",
+    meaning: String(parsed.meaning || "").trim(),
+    example: String(parsed.example || "").trim(),
+    exampleAr: String(parsed.exampleAr || "").trim()
+  };
+}
+
+async function fetchBatchWordsFromGemini(items, apiKey) {
+  const allowedTypes = ["Noun", "Verb", "Adjective", "Adverb", "Phrase"];
+  const chunkSize = 25;
+  const results = [];
+
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const inputLines = chunk
+      .map((item, idx) => `${idx + 1}. "${item.word}"${item.meaning ? ` (user Arabic meaning: "${item.meaning}")` : ""}`)
+      .join("\n");
+
+    const prompt = `You are an accurate English-to-Arabic dictionary assistant for Arab learners.
+For each item below, return a JSON array in the exact same order:
+${inputLines}
+
+Rules for each item:
+- "word": keep the exact English word/phrase.
+- "type": pick the best fit from "Noun", "Verb", "Adjective", "Adverb", "Phrase".
+- "meaning": if a user Arabic meaning is provided, keep its intended meaning (you may fix obvious Arabic spelling typos like مهرات -> مهارات); if empty, provide a concise, accurate Arabic meaning.
+- "example": write one natural everyday English example sentence using the word/phrase.
+- "exampleAr": provide an accurate, natural Arabic translation of that example sentence.`;
+
+    const schema = {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          word: { type: "STRING" },
+          type: { type: "STRING", enum: allowedTypes },
+          meaning: { type: "STRING" },
+          example: { type: "STRING" },
+          exampleAr: { type: "STRING" }
+        },
+        required: ["word", "type", "meaning", "example", "exampleAr"]
+      }
+    };
+
+    const chunkData = await callGeminiStructuredJson(prompt, schema, apiKey);
+    if (!Array.isArray(chunkData)) throw new Error("Invalid batch response");
+
+    chunk.forEach((orig, idx) => {
+      const ai = chunkData[idx] || {};
+      results.push({
+        word: String(orig.word || ai.word || "").trim(),
+        type: allowedTypes.includes(ai.type) ? ai.type : "Noun",
+        meaning: String(ai.meaning || orig.meaning || "").trim(),
+        example: String(ai.example || "").trim(),
+        exampleAr: String(ai.exampleAr || "").trim()
+      });
+    });
+  }
+
+  return results;
+}
+
+async function handleAiWordAutoFill({ onlyExamplesIfOffline = false } = {}) {
+  const w = ($("#inputWord")?.value || "").trim();
+  if (!w) return toast("اكتب الكلمة الإنجليزي الأول!", "error");
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    if (onlyExamplesIfOffline) {
+      const t = $("#inputType")?.value || "Noun";
+      const f = getSmartFiller(w, t);
+      if (!$("#inputExample").value) $("#inputExample").value = f.en;
+      if (!$("#inputExampleAr").value) $("#inputExampleAr").value = f.ar;
+      return toast("✨ Example generated (ضيف مفتاح Gemini من الإعدادات للترجمة الذكية)", "info");
+    }
+    toast("🔑 ضيف مفتاح Gemini بتاعك مرة واحدة لتفعيل التعبئة التلقائية!", "info");
+    showGeminiKeyModal();
+    return;
+  }
+
+  const btns = [$("#btnAiWordFill"), $("#btnAutoFill")].filter(Boolean);
+  btns.forEach((b) => {
+    b.disabled = true;
+    b.classList.add("is-loading");
+  });
+
+  try {
+    const res = await fetchWordInfoFromGemini(w, apiKey);
+    const inputTypeEl = $("#inputType");
+    if (inputTypeEl) inputTypeEl.value = res.type;
+    $$(".pos-pill").forEach((p) => p.classList.toggle("active", p.dataset.pos === res.type));
+    if (res.meaning && $("#inputMeaning")) $("#inputMeaning").value = res.meaning;
+    if (res.example && $("#inputExample")) $("#inputExample").value = res.example;
+    if (res.exampleAr && $("#inputExampleAr")) $("#inputExampleAr").value = res.exampleAr;
+    toast("✨ تم تعبئة النوع والمعنى والمثال بـ Gemini!", "success");
+  } catch (err) {
+    if (err?.status === 400 || err?.status === 401 || err?.status === 403) {
+      toast("❌ مفتاح Gemini غير صالح أو منتهي — راجعه من الإعدادات", "error");
+    } else if (err?.status === 429) {
+      toast("⏳ تم تجاوز الحد المجاني مؤقتاً، جرب بعد شوية", "error");
+    } else {
+      toast("⚠️ تعذر الاتصال بـ Gemini — تأكد من الإنترنت", "error");
+    }
+  } finally {
+    btns.forEach((b) => {
+      b.disabled = false;
+      b.classList.remove("is-loading");
+    });
+  }
 }
 
 function shuffle(arr) {
@@ -4273,6 +4884,7 @@ function toast(msg, type = "info") {
   if (!c) return;
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  el.dir = "auto";
   el.textContent = msg;
   c.appendChild(el);
   setTimeout(() => el.remove(), 3000);
@@ -4848,6 +5460,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindAllEvents();
   initUpdaterEvents();
   initGuideEvents();
+  initGeminiKeyEvents();
   initCard3DTiltAndMagneticHover();
   initCyberLampFocusMode();
   initPWA();
