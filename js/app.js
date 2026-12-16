@@ -2605,7 +2605,8 @@ async function handleBulkAdd(text) {
     const prevHtml = btnBulk ? btnBulk.innerHTML : "";
     if (btnBulk) {
       btnBulk.disabled = true;
-      btnBulk.innerHTML = `<span>✨ جاري التجهيز بالذكاء الاصطناعي (${parsedLines.length})...</span>`;
+      btnBulk.classList.add("is-loading");
+      btnBulk.innerHTML = `<svg class="vm-btn-spinner" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg><span>Generating with AI (${parsedLines.length})...</span>`;
     }
     try {
       itemsToAdd = await fetchBatchWordsFromGemini(parsedLines, apiKey);
@@ -2621,6 +2622,7 @@ async function handleBulkAdd(text) {
     } finally {
       if (btnBulk) {
         btnBulk.disabled = false;
+        btnBulk.classList.remove("is-loading");
         btnBulk.innerHTML = prevHtml;
       }
     }

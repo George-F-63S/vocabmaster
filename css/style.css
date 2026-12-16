@@ -3408,6 +3408,11 @@ body {
   to { transform: rotate(360deg); }
 }
 
+.vm-btn-spinner {
+  animation: vmSpin 0.8s linear infinite !important;
+  flex-shrink: 0;
+}
+
 .field-label-row {
   display: flex;
   align-items: center;
