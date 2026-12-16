@@ -3413,12 +3413,7 @@ body {
   flex-shrink: 0;
 }
 
-.btn-gradient-primary.is-loading,
-.btn-gradient-primary.is-loading:hover,
-.btn-gradient-primary:disabled {
-  transform: none !important;
-  box-shadow: 0 4px 14px rgba(0, 212, 255, 0.25) !important;
-  opacity: 0.88;
+.btn-gradient-primary.is-loading {
   cursor: wait;
 }
 
@@ -6831,11 +6826,11 @@ button svg,
   box-shadow: 0 12px 28px rgba(0, 212, 255, 0.45) !important;
 }
 
-.btn-gradient-primary:hover svg {
+.btn-gradient-primary:not(.is-loading):hover svg {
   transform: scale(1.22) rotate(90deg) !important;
 }
 
-#btnBulkAdd:hover svg {
+#btnBulkAdd:not(.is-loading):hover svg {
   transform: scale(1.18) rotate(180deg) !important;
 }
 
