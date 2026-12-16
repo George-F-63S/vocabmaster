@@ -3944,8 +3944,8 @@ const GITHUB_REPO = "George-F-63S/vocabmaster";
 const GITHUB_RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/`;
 const UPDATER_PORT = 49555;
 const UPDATER_BASE = `http://127.0.0.1:${UPDATER_PORT}/api`;
-let appCurrentVersion = "1.5.2";
-let appCurrentBuild = 47;
+let appCurrentVersion = "1.5.4";
+let appCurrentBuild = 71;
 
 function startUpdaterHeartbeat() {
   if (!IS_DESKTOP_SHELL) return;
