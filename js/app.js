@@ -4683,7 +4683,7 @@ async function callGeminiStructuredJson(prompt, responseSchema, apiKey) {
         "x-goog-api-key": apiKey
       },
       body: JSON.stringify(body)
-    }, 12000);
+    }, 7000);
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
       const msg = errData?.error?.message || `HTTP ${resp.status}`;
@@ -4697,7 +4697,7 @@ async function callGeminiStructuredJson(prompt, responseSchema, apiKey) {
     return JSON.parse(rawText);
   };
 
-  const candidates = ["gemini-4-hydrogen", "gemini-3.5-flash", "gemini-4-argon", "gemini-3.5-flash-lite"];
+  const candidates = ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"];
   const retryableStatuses = new Set([404, 408, 429, 500, 502, 503, 504]);
   let lastErr = null;
   for (const m of candidates) {

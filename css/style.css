@@ -3413,6 +3413,15 @@ body {
   flex-shrink: 0;
 }
 
+.btn-gradient-primary.is-loading,
+.btn-gradient-primary.is-loading:hover,
+.btn-gradient-primary:disabled {
+  transform: none !important;
+  box-shadow: 0 4px 14px rgba(0, 212, 255, 0.25) !important;
+  opacity: 0.88;
+  cursor: wait;
+}
+
 .field-label-row {
   display: flex;
   align-items: center;

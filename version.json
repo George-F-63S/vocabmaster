@@ -1,6 +1,6 @@
 {
     "version":  "1.5.4",
-    "build":  71,
+    "build":  72,
     "date":  "2026-12-16",
     "notes":  "✨ VocabMaster v1.5.4 (Build 71): BYOK Gemini AI Auto-Fill (single word & batch import with automatic model fallback), AI Batch Import Prompt in How to Use Me, Table drag-and-drop reordering, English loading spinner, and clean RTL toast notifications.",
     "changed_files":  [
