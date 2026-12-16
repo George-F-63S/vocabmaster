@@ -2664,8 +2664,8 @@ async function handleBulkAdd(text) {
     const wordWord = count >= 3 && count <= 10 ? "كلمات" : "كلمة";
     toast(
       usedAi
-        ? `✨ تم إضافة وتجهيز ${count} ${wordWord} ← قسم "${unit.name}"`
-        : `📥 Added ${count} words to "${unit.name}"`,
+        ? `✨ تم إضافة وتجهيز ${count} ${wordWord} ← ${unit.name}`
+        : `📥 Added ${count} words to ${unit.name}`,
       "success"
     );
   } else if (!apiKey) {
@@ -3944,8 +3944,8 @@ const GITHUB_REPO = "George-F-63S/vocabmaster";
 const GITHUB_RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/`;
 const UPDATER_PORT = 49555;
 const UPDATER_BASE = `http://127.0.0.1:${UPDATER_PORT}/api`;
-let appCurrentVersion = "1.5.4";
-let appCurrentBuild = 71;
+let appCurrentVersion = "1.5.5";
+let appCurrentBuild = 74;
 
 function startUpdaterHeartbeat() {
   if (!IS_DESKTOP_SHELL) return;
